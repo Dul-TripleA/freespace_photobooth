@@ -13,12 +13,15 @@ use Illuminate\Validation\ValidationException;
 use App\Models\CashlessCode;
 use Illuminate\Support\Facades\DB;
 
+use Illuminate\Support\Facades\Cache;
+
 class SessionController extends Controller
 {
-    // Menampilkan halaman awal Kiosk (Pilih Metode Pembayaran)
     public function index()
     {
-        return Inertia::render('Kiosk/Home');
+        return Inertia::render('Kiosk/Home', [
+            'initialCashSessionId' => Cache::get('kiosk_cash_session_id'),
+        ]);
     }
 
     public function start(Request $request)
@@ -26,54 +29,27 @@ class SessionController extends Controller
         $request->validate([
             'payment_method' => 'required|string|in:cashless,online,online_pay,voucher',
             'voucher_code' => 'required_if:payment_method,voucher|nullable|string',
-            'cashless_code' => 'required_if:payment_method,cashless|nullable|string',
         ], [
-            'cashless_code.required_if' => 'Masukkan kode unik dari operator terlebih dahulu.',
             'voucher_code.required_if' => 'Masukkan kode voucher terlebih dahulu.',
         ]);
 
         $method = $request->input('payment_method');
 
-        // 1. JALUR CASHLESS (Kode Unik Sekali Pakai)
+        // 1. JALUR CASHLESS (Klaim sesi yang diaktifkan Admin)
         if ($method === 'cashless') {
-            $inputCode = strtoupper(trim($request->input('cashless_code')));
+            $sessionId = Cache::pull('kiosk_cash_session_id');
+            $session = $sessionId ? BoothSession::find($sessionId) : null;
 
-            $session = DB::transaction(function () use ($inputCode) {
-                $cashlessCode = CashlessCode::where('code', $inputCode)
-                    ->lockForUpdate()
-                    ->first();
-
-                if (!$cashlessCode) {
-                    throw ValidationException::withMessages([
-                        'cashless_code' => 'Kode tidak ditemukan. Periksa kembali kode Anda.',
-                    ]);
-                }
-
-                if ($cashlessCode->is_used) {
-                    throw ValidationException::withMessages([
-                        'cashless_code' => 'Kode ini sudah pernah digunakan.',
-                    ]);
-                }
-
-                $session = BoothSession::create([
-                    'session_code' => 'CSH-' . strtoupper(Str::random(8)),
-                    'invoice_number' => null,
-                    'gallery_token' => Str::random(12),
-                    'payment_method' => 'cashless',
-                    'payment_status' => 'paid',
-                    'amount' => 0,
-                    'voucher_id' => null,
-                    'paid_at' => now(),
+            if (!$session || $session->payment_status === 'paid') {
+                return back()->withErrors([
+                    'cashless' => 'Sesi pembayaran cash belum diaktifkan atau sudah terpakai.',
                 ]);
+            }
 
-                $cashlessCode->update([
-                    'is_used' => true,
-                    'used_at' => now(),
-                    'booth_session_id' => $session->id,
-                ]);
-
-                return $session;
-            });
+            $session->update([
+                'payment_status' => 'paid',
+                'paid_at' => now(),
+            ]);
 
             return redirect()->route('kiosk.frame.index', ['session' => $session->id]);
         }
@@ -198,5 +174,15 @@ class SessionController extends Controller
             'compositePhoto' => $composite ? $composite->file_path : null,
             'livePhotos' => $livePhotos,
         ]);
+    }
+
+    public function checkCashSession()
+    {
+        $sessionId = Cache::get('kiosk_cash_session_id');
+
+        return response()->json([
+            'available' => !empty($sessionId),
+            'session_id' => $sessionId,
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 }

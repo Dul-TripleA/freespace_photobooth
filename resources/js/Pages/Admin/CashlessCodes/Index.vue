@@ -1,85 +1,252 @@
 <script setup>
-import { useForm, router } from '@inertiajs/vue3';
+import { Head, Link, useForm, router } from "@inertiajs/vue3";
+import { computed, onMounted, onBeforeUnmount } from "vue";
 
-defineProps({
-    codes: Array,
+const props = defineProps({
+    sessions: Array,
+    activeSessionId: String,
+    defaultPrice: Number,
 });
 
 const form = useForm({
-    quantity: 1,
+    amount: props.defaultPrice || 25000,
+    activate_now: true,
 });
 
-const generateCode = () => {
-    form.post('/admin/cashless-codes', { preserveScroll: true });
+const activeSession = computed(() =>
+    props.sessions.find((s) => s.id === props.activeSessionId),
+);
+
+const createSession = (activateNow) => {
+    form.activate_now = activateNow;
+    form.post("/admin/cashless-codes", {
+        preserveScroll: true,
+    });
 };
 
-const deleteCode = (id) => {
-    if (confirm('Hapus kode ini?')) {
-        router.delete(`/admin/cashless-codes/${id}`, { preserveScroll: true });
-    }
+const activateSession = (id) => {
+    router.post(`/admin/cashless-codes/${id}/activate`, {}, { preserveScroll: true });
 };
 
-const copyCode = (code) => {
-    navigator.clipboard.writeText(code);
-    alert(`Kode ${code} disalin!`);
+const deactivateKiosk = () => {
+    router.post("/admin/cashless-codes/deactivate", {}, { preserveScroll: true });
 };
+
+const deleteSession = (id) => {
+    if (!confirm("Hapus sesi standby ini?")) return;
+    router.delete(`/admin/cashless-codes/${id}`, { preserveScroll: true });
+};
+
+const formatRupiah = (val) => "Rp " + Number(val || 0).toLocaleString("id-ID");
+
+// Auto-refresh status setiap 5 detik agar Admin langsung tahu saat Kiosk mengklaim sesi
+let pollInterval = null;
+onMounted(() => {
+    pollInterval = setInterval(() => {
+        router.reload({ only: ["sessions", "activeSessionId"], preserveScroll: true });
+    }, 5000);
+});
+
+onBeforeUnmount(() => {
+    if (pollInterval) clearInterval(pollInterval);
+});
 </script>
 
 <template>
-    <div class="min-h-screen bg-neutral-950 p-8 font-mono text-white">
-        <div class="mx-auto max-w-3xl">
-            <div class="flex items-center justify-between border-b border-white/15 pb-6">
+    <Head title="Sesi Pembayaran Cash - Admin SelfBooth" />
+
+    <div class="min-h-screen bg-[#050505] px-4 py-6 font-sans text-white sm:px-6 sm:py-8 lg:px-10">
+        <div class="mx-auto max-w-4xl space-y-6">
+            <!-- HEADER -->
+            <header class="flex flex-col gap-4 border-b border-neutral-800 pb-6 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                    <h1 class="text-2xl font-bold tracking-tight">KODE UNIK CASHLESS (1x PAKAI)</h1>
-                    <p class="mt-1 text-xs text-neutral-400">Generate kode untuk pelanggan yang sudah membayar lewat kasir/operator.</p>
+                    <Link
+                        href="/admin"
+                        class="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400 hover:text-white"
+                    >
+                        ← Kembali ke Control Center
+                    </Link>
+                    <h1 class="mt-3 text-3xl font-medium uppercase tracking-[-0.04em] sm:text-4xl">
+                        Cash <span class="text-neutral-500">Sessions</span>
+                    </h1>
+                    <p class="mt-1 font-mono text-xs text-neutral-400">
+                        Buat sesi pembayaran tunai dan aktifkan akses tombol Pembayaran Cash di layar Kiosk.
+                    </p>
                 </div>
+            </header>
+
+            <!-- STATUS KIOSK REAL-TIME -->
+            <section
+                class="flex flex-col justify-between gap-4 border p-5 sm:flex-row sm:items-center"
+                :class="
+                    activeSession
+                        ? 'border-emerald-500/60 bg-emerald-500/10'
+                        : 'border-neutral-800 bg-[#090909]'
+                "
+            >
+                <div class="flex items-center gap-3.5">
+                    <span
+                        class="h-3 w-3 shrink-0 rounded-full"
+                        :class="activeSession ? 'animate-ping bg-emerald-400' : 'bg-neutral-600'"
+                    ></span>
+                    <div>
+                        <p class="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                            Status Tombol Cash di Kiosk
+                        </p>
+                        <p v-if="activeSession" class="mt-1 font-mono text-sm font-bold text-emerald-400">
+                            AKTIF — Sesi {{ activeSession.session_code }} ({{ formatRupiah(activeSession.amount) }})
+                        </p>
+                        <p v-else class="mt-1 font-mono text-sm font-medium text-neutral-300">
+                            TERKUNCI — Belum ada sesi yang diaktifkan
+                        </p>
+                    </div>
+                </div>
+
                 <button
-                    @click="generateCode"
-                    :disabled="form.processing"
-                    class="bg-white px-5 py-3 text-xs font-bold tracking-widest text-black hover:bg-neutral-200 active:scale-95"
+                    v-if="activeSession"
+                    type="button"
+                    @click="deactivateKiosk"
+                    class="shrink-0 border border-red-400/60 px-4 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-red-400 transition hover:bg-red-500 hover:text-white"
                 >
-                    + GENERATE 1 KODE
+                    Kunci Kiosk
                 </button>
-            </div>
+            </section>
 
-            <div class="mt-6 space-y-2">
-                <div
-                    v-for="item in codes"
-                    :key="item.id"
-                    class="flex items-center justify-between border border-white/15 bg-neutral-900 px-5 py-4"
-                >
-                    <div class="flex items-center gap-4">
-                        <span
-                            class="text-xl font-black tracking-[0.25em]"
-                            :class="item.is_used ? 'text-neutral-500 line-through' : 'text-emerald-400'"
-                        >
-                            {{ item.code }}
-                        </span>
-                        <span
-                            class="px-2 py-0.5 text-[10px] font-bold tracking-widest"
-                            :class="item.is_used ? 'bg-red-500/20 text-red-400' : 'bg-emerald-500/20 text-emerald-400'"
-                        >
-                            {{ item.is_used ? 'TERPAKAI' : 'TERSEDIA' }}
-                        </span>
+            <!-- FORM BUAT SESI BARU -->
+            <section class="border border-neutral-800 bg-[#090909] p-5 sm:p-6">
+                <p class="mb-4 font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                    Buat Sesi Pembayaran Cash Baru
+                </p>
+
+                <div class="flex flex-col gap-4 sm:flex-row sm:items-end">
+                    <div class="flex-1">
+                        <label class="mb-1.5 block font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+                            Nominal Pembayaran (Rp)
+                        </label>
+                        <input
+                            v-model="form.amount"
+                            type="number"
+                            min="0"
+                            step="1000"
+                            class="w-full border border-neutral-700 bg-black px-4 py-3 font-mono text-sm text-white focus:border-white focus:outline-none"
+                        />
                     </div>
 
-                    <div class="flex items-center gap-3">
+                    <div class="flex flex-col gap-2 sm:flex-row">
                         <button
-                            v-if="!item.is_used"
-                            @click="copyCode(item.code)"
-                            class="border border-white/20 px-3 py-1.5 text-xs hover:bg-white hover:text-black"
+                            type="button"
+                            @click="createSession(false)"
+                            :disabled="form.processing"
+                            class="border border-neutral-600 px-4 py-3 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-neutral-200 transition hover:border-white hover:text-white disabled:opacity-40"
                         >
-                            SALIN
+                            + Buat Standby
                         </button>
                         <button
-                            @click="deleteCode(item.id)"
-                            class="text-xs text-neutral-500 hover:text-red-400"
+                            type="button"
+                            @click="createSession(true)"
+                            :disabled="form.processing"
+                            class="bg-white px-5 py-3 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-black transition hover:bg-neutral-200 active:scale-95 disabled:opacity-40"
                         >
-                            HAPUS
+                            {{ form.processing ? "MEMPROSES..." : "+ Buat & Aktifkan" }}
                         </button>
                     </div>
                 </div>
-            </div>
+            </section>
+
+            <!-- DAFTAR SESI -->
+            <section class="space-y-3">
+                <div class="flex items-center justify-between">
+                    <p class="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+                        Daftar Sesi Cash Terbaru
+                    </p>
+                    <span class="font-mono text-[9px] uppercase tracking-[0.16em] text-neutral-600">
+                        Auto-sync 5s
+                    </span>
+                </div>
+
+                <div class="divide-y divide-neutral-800 border border-neutral-800 bg-[#090909]">
+                    <div
+                        v-for="item in sessions"
+                        :key="item.id"
+                        class="flex flex-col justify-between gap-4 px-5 py-4 sm:flex-row sm:items-center"
+                    >
+                        <div>
+                            <div class="flex items-center gap-3">
+                                <span class="font-mono text-sm font-bold tracking-widest text-white">
+                                    {{ item.session_code }}
+                                </span>
+                                <span
+                                    class="px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.14em]"
+                                    :class="
+                                        item.status === 'active'
+                                            ? 'bg-emerald-500/20 text-emerald-400'
+                                            : item.status === 'used'
+                                              ? 'bg-neutral-800 text-neutral-400'
+                                              : 'bg-amber-500/20 text-amber-400'
+                                    "
+                                >
+                                    {{
+                                        item.status === "active"
+                                            ? "AKTIF DI KIOSK"
+                                            : item.status === "used"
+                                              ? "TERPAKAI"
+                                              : "STANDBY"
+                                    }}
+                                </span>
+                            </div>
+                            <p class="mt-1 font-mono text-[11px] text-neutral-500">
+                                {{ item.created_at }} • {{ formatRupiah(item.amount) }}
+                                <span v-if="item.paid_at"> • Dipakai pukul {{ item.paid_at }}</span>
+                            </p>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <!-- Jika STANDBY: bisa diaktifkan atau dihapus -->
+                            <template v-if="item.status === 'standby'">
+                                <button
+                                    type="button"
+                                    @click="activateSession(item.id)"
+                                    class="border border-white bg-white px-3.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-black transition hover:bg-neutral-200"
+                                >
+                                    Aktifkan
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="deleteSession(item.id)"
+                                    class="border border-neutral-700 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-neutral-400 transition hover:border-red-500 hover:text-red-400"
+                                >
+                                    Hapus
+                                </button>
+                            </template>
+
+                            <!-- Jika sedang AKTIF DI KIOSK: bisa dinonaktifkan -->
+                            <button
+                                v-else-if="item.status === 'active'"
+                                type="button"
+                                @click="deactivateKiosk"
+                                class="border border-red-400/60 px-3.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-red-400 transition hover:bg-red-500 hover:text-white"
+                            >
+                                Nonaktifkan
+                            </button>
+
+                            <!-- Jika sudah TERPAKAI -->
+                            <span
+                                v-else
+                                class="font-mono text-[10px] uppercase tracking-[0.14em] text-neutral-600"
+                            >
+                                Selesai ✓
+                            </span>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="sessions.length === 0"
+                        class="p-10 text-center font-mono text-xs text-neutral-500"
+                    >
+                        Belum ada sesi pembayaran cash. Buat sesi baru di atas untuk memulai.
+                    </div>
+                </div>
+            </section>
         </div>
     </div>
 </template>

@@ -31,6 +31,9 @@ Route::prefix('kiosk')->name('kiosk.')->group(function () {
     Route::get('/access', [SessionController::class, 'index'])->name('access');
     Route::post('/session/start', [SessionController::class, 'start'])->name('session.start');
 
+    // WAJIB ADA: endpoint polling status sesi cash dari Admin
+    Route::get('/cash/check', [SessionController::class, 'checkCashSession'])->name('cash.check');
+
     // Pembayaran QRIS Dinamis
     Route::get('/payment/{session}', [PaymentController::class, 'show'])->name('payment.show');
     Route::get('/payment/{session}/status', [PaymentController::class, 'status'])->name('payment.status');
@@ -110,8 +113,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::delete('/vouchers/{voucher}', [VoucherController::class, 'destroy'])->name('vouchers.destroy');
     Route::patch('/vouchers/{voucher}/toggle', [VoucherController::class, 'toggleActive'])->name('vouchers.toggle');
 
-    // Kelola Cashless Code
+    // Kelola & Aktivasi Sesi Pembayaran Cash
     Route::get('/cashless-codes', [CashlessCodeController::class, 'index'])->name('cashless-codes.index');
     Route::post('/cashless-codes', [CashlessCodeController::class, 'store'])->name('cashless-codes.store');
-    Route::delete('/cashless-codes/{cashlessCode}', [CashlessCodeController::class, 'destroy'])->name('cashless-codes.destroy');
+    Route::post('/cashless-codes/{session}/activate', [CashlessCodeController::class, 'activate'])->name('cashless-codes.activate');
+    Route::post('/cashless-codes/deactivate', [CashlessCodeController::class, 'deactivate'])->name('cashless-codes.deactivate');
+    Route::delete('/cashless-codes/{session}', [CashlessCodeController::class, 'destroy'])->name('cashless-codes.destroy');
 });

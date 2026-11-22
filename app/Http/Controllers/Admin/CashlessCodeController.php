@@ -3,8 +3,9 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\CashlessCode;
+use App\Models\BoothSession;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 
@@ -12,30 +13,90 @@ class CashlessCodeController extends Controller
 {
     public function index()
     {
+        $activeSessionId = Cache::get('kiosk_cash_session_id');
+
+        $sessions = BoothSession::where('payment_method', 'cashless')
+            ->latest()
+            ->take(30)
+            ->get()
+            ->map(function ($s) use ($activeSessionId) {$status = 'standby';
+                if ($s->payment_status === 'paid') {$status = 'used';
+                } elseif ($s->id === $activeSessionId) {$status = 'active';
+                }
+
+                return [
+                    'id' => $s->id,
+                    'session_code' => $s->session_code,
+                    'amount' => (int) $s->amount,
+                    'status' => $status,
+                    'created_at' => $s->created_at->format('d M Y, H:i'),
+                    'paid_at' => $s->paid_at ? \Carbon\Carbon::parse($s->paid_at)->format('H:i') : null,
+                ];
+            });
+
         return Inertia::render('Admin/CashlessCodes/Index', [
-            'codes' => CashlessCode::latest()->take(50)->get(),
+            'sessions' => $sessions,
+            'activeSessionId' => $activeSessionId,
+            'defaultPrice' => (int) config('services.static_qris.price', 25000),
         ]);
     }
 
     public function store(Request $request)
     {
-        $qty = min((int) $request->input('quantity', 1), 20); // Maksimal 20 kode sekali generate
+        $request->validate([
+            'amount' => 'required|integer|min:0',
+            'activate_now' => 'boolean',
+        ]);
 
-        for ($i = 0; $i < $qty; $i++) {
-            do {
-                // Format 6 karakter huruf besar & angka (tanpa huruf/angka rancu seperti O/0, I/1)
-                $code = strtoupper(Str::random(6));
-            } while (CashlessCode::where('code', $code)->exists());
+        $session = BoothSession::create([
+            'session_code' => 'CSH-' . strtoupper(Str::random(6)),
+            'invoice_number' => null,
+            'gallery_token' => Str::random(12),
+            'payment_method' => 'cashless',
+            'payment_status' => 'pending',
+            'amount' => (int) $request->input('amount'),
+            'voucher_id' => null,
+            'paid_at' => null,
+        ]);
 
-            CashlessCode::create(['code' => $code]);
+        if ($request->boolean('activate_now')) {
+            Cache::put('kiosk_cash_session_id', $session->id, now()->addMinutes(30));
+            return back()->with('success', "Sesi {$session->session_code} dibuat dan langsung diaktifkan di Kiosk.");
         }
 
-        return back()->with('success', "{$qty} kode unik cashless berhasil dibuat.");
+        return back()->with('success', "Sesi {$session->session_code} berhasil dibuat (Standby).");
     }
 
-    public function destroy(CashlessCode $cashlessCode)
+    public function activate(BoothSession $session)
     {
-        $cashlessCode->delete();
-        return back();
+        if ($session->payment_status === 'paid') {
+            return back()->withErrors(['session' => 'Sesi ini sudah terpakai dan tidak bisa diaktifkan lagi.']);
+        }
+
+        Cache::put('kiosk_cash_session_id', $session->id, now()->addMinutes(30));
+
+        return back()->with('success', "Sesi {$session->session_code} aktif! Tombol Pembayaran Cash di Kiosk sekarang menyala.");
     }
-}
+
+    public function deactivate()
+    {
+        Cache::forget('kiosk_cash_session_id');
+
+        return back()->with('success', 'Akses Pembayaran Cash di Kiosk dinonaktifkan.');
+    }
+
+    public function destroy(BoothSession $session)
+    {
+        if ($session->payment_status === 'paid') {
+            return back()->withErrors(['session' => 'Sesi yang sudah terpakai tidak dapat dihapus.']);
+        }
+
+        if (Cache::get('kiosk_cash_session_id') === $session->id) {
+            Cache::forget('kiosk_cash_session_id');
+        }
+
+        $session->delete();
+
+        return back()->with('success', 'Sesi berhasil dihapus.');
+    }
+}   
