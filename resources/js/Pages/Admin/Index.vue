@@ -48,105 +48,110 @@ const props = defineProps({
             </header>
 
             <!-- MAIN MENU GRID (BRUTALIST BENTO BOX) -->
-            <main class="flex-grow flex flex-col justify-center py-10">
-                <div
-                    class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border-t border-l border-neutral-800 bg-[#090909]/40 backdrop-blur-sm shadow-[0_20px_70px_rgba(0,0,0,0.4)]">
+            <main class="flex-grow flex flex-col justify-center py-8 gap-6">
+                <!-- RINGKASAN HARI INI -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 border border-neutral-800 bg-[#090909]/60 divide-y sm:divide-y-0 sm:divide-x divide-neutral-800">
+                    <div class="p-5 sm:p-6">
+                        <p class="font-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">Sesi Sukses Hari Ini</p>
+                        <p class="mt-2 font-mono text-2xl sm:text-3xl font-medium text-white">
+                            {{ stats.today_sessions ?? 0 }} <span class="text-xs text-neutral-500">SESI</span>
+                        </p>
+                    </div>
+                    <div class="p-5 sm:p-6">
+                        <p class="font-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">Omzet QRIS Hari Ini</p>
+                        <p class="mt-2 font-mono text-2xl sm:text-3xl font-medium text-emerald-400">
+                            Rp {{ Number(stats.today_qris_revenue ?? 0).toLocaleString('id-ID') }}
+                        </p>
+                    </div>
+                    <div class="p-5 sm:p-6">
+                        <p class="font-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">Total Sesi Keseluruhan</p>
+                        <p class="mt-2 font-mono text-2xl sm:text-3xl font-medium text-white">
+                            {{ stats.total_sessions ?? 0 }} <span class="text-xs text-neutral-500">PAID</span>
+                        </p>
+                    </div>
+                </div>
 
+                <!-- 2x2 BENTO GRID -->
+                <div class="grid grid-cols-1 md:grid-cols-2 border-t border-l border-neutral-800 bg-[#090909]/40 backdrop-blur-sm shadow-[0_20px_70px_rgba(0,0,0,0.4)]">
                     <!-- MENU 1: FRAME MANAGEMENT -->
-                    <Link href="/admin/frames"
-                        class="group relative flex flex-col border-r border-b border-neutral-800 p-8 sm:p-12 min-h-[320px] transition-colors hover:bg-neutral-900/80">
-                        <div class="flex justify-between items-start mb-12">
-                            <span
-                                class="font-mono text-[9px] uppercase tracking-[0.24em] text-neutral-500 group-hover:text-white transition-colors">01
-                                / Studio Config</span>
-                            <span
-                                class="border border-neutral-700 bg-[#050505] px-3 py-1 font-mono text-[10px] text-neutral-400 group-hover:border-white group-hover:text-white transition-colors">
+                    <Link href="/admin/frames" class="group relative flex flex-col border-r border-b border-neutral-800 p-8 sm:p-10 min-h-[260px] transition-colors hover:bg-neutral-900/80">
+                        <div class="flex justify-between items-start mb-10">
+                            <span class="font-mono text-[9px] uppercase tracking-[0.24em] text-neutral-500 group-hover:text-white transition-colors">01 / Studio Config</span>
+                            <span class="border border-neutral-700 bg-[#050505] px-3 py-1 font-mono text-[10px] text-neutral-400 group-hover:border-white group-hover:text-white transition-colors">
                                 {{ stats.frames_count }} ITEMS
                             </span>
                         </div>
-
                         <div class="mt-auto">
-                            <h2 class="text-3xl sm:text-4xl font-normal uppercase tracking-tight mb-4">Frame Assets</h2>
-                            <p
-                                class="font-mono text-xs text-neutral-500 leading-relaxed max-w-sm mb-8 group-hover:text-neutral-400 transition-colors">
-                                Kelola template PNG transparan, atur tata letak koordinat pose kamera, dan unduh layout
-                                panduan (guide).
+                            <h2 class="text-2xl sm:text-3xl font-normal uppercase tracking-tight mb-3">Frame Assets</h2>
+                            <p class="font-mono text-xs text-neutral-500 leading-relaxed max-w-sm mb-6 group-hover:text-neutral-400 transition-colors">
+                                Kelola template PNG transparan, atur tata letak koordinat pose kamera, dan unduh layout panduan.
                             </p>
-
-                            <div
-                                class="inline-flex items-center justify-between w-full border-t border-neutral-800 pt-6 group-hover:border-neutral-600 transition-colors">
-                                <span class="font-mono text-[10px] uppercase tracking-[0.2em] font-bold">MANAGE
-                                    FRAMES</span>
-                                <span
-                                    class="text-2xl font-light group-hover:translate-x-2 transition-transform">→</span>
+                            <div class="inline-flex items-center justify-between w-full border-t border-neutral-800 pt-5 group-hover:border-neutral-600 transition-colors">
+                                <span class="font-mono text-[10px] uppercase tracking-[0.2em] font-bold">MANAGE FRAMES</span>
+                                <span class="text-2xl font-light group-hover:translate-x-2 transition-transform">→</span>
                             </div>
                         </div>
                     </Link>
 
                     <!-- MENU 2: VOUCHER & ACCESS -->
-                    <Link href="/admin/vouchers"
-                        class="group relative flex flex-col border-r border-b border-neutral-800 p-8 sm:p-12 min-h-[320px] transition-colors hover:bg-neutral-900/80">
-                        <div class="flex justify-between items-start mb-12">
-                            <span
-                                class="font-mono text-[9px] uppercase tracking-[0.24em] text-neutral-500 group-hover:text-white transition-colors">02
-                                / Access Control</span>
-                            <span
-                                class="border border-neutral-700 bg-[#050505] px-3 py-1 font-mono text-[10px] text-neutral-400 group-hover:border-white group-hover:text-white transition-colors">
+                    <Link href="/admin/vouchers" class="group relative flex flex-col border-r border-b border-neutral-800 p-8 sm:p-10 min-h-[260px] transition-colors hover:bg-neutral-900/80">
+                        <div class="flex justify-between items-start mb-10">
+                            <span class="font-mono text-[9px] uppercase tracking-[0.24em] text-neutral-500 group-hover:text-white transition-colors">02 / Access Control</span>
+                            <span class="border border-neutral-700 bg-[#050505] px-3 py-1 font-mono text-[10px] text-neutral-400 group-hover:border-white group-hover:text-white transition-colors">
                                 {{ stats.vouchers_count }} ACTIVE
                             </span>
                         </div>
-
                         <div class="mt-auto">
-                            <h2 class="text-3xl sm:text-4xl font-normal uppercase tracking-tight mb-4">Event Vouchers
-                            </h2>
-                            <p
-                                class="font-mono text-xs text-neutral-500 leading-relaxed max-w-sm mb-8 group-hover:text-neutral-400 transition-colors">
-                                Generate kode unik untuk event private, atur kuota pemakaian, dan tautkan ke frame
-                                eksklusif.
+                            <h2 class="text-2xl sm:text-3xl font-normal uppercase tracking-tight mb-3">Event Vouchers</h2>
+                            <p class="font-mono text-xs text-neutral-500 leading-relaxed max-w-sm mb-6 group-hover:text-neutral-400 transition-colors">
+                                Generate kode unik untuk event private, atur kuota pemakaian, dan tautkan ke frame eksklusif.
                             </p>
-
-                            <div
-                                class="inline-flex items-center justify-between w-full border-t border-neutral-800 pt-6 group-hover:border-neutral-600 transition-colors">
-                                <span class="font-mono text-[10px] uppercase tracking-[0.2em] font-bold">MANAGE
-                                    VOUCHERS</span>
-                                <span
-                                    class="text-2xl font-light group-hover:translate-x-2 transition-transform">→</span>
+                            <div class="inline-flex items-center justify-between w-full border-t border-neutral-800 pt-5 group-hover:border-neutral-600 transition-colors">
+                                <span class="font-mono text-[10px] uppercase tracking-[0.2em] font-bold">MANAGE VOUCHERS</span>
+                                <span class="text-2xl font-light group-hover:translate-x-2 transition-transform">→</span>
                             </div>
                         </div>
                     </Link>
 
                     <!-- MENU 3: CASHLESS ONE-TIME CODES -->
-                    <Link href="/admin/cashless-codes"
-                        class="group relative flex flex-col border-r border-b border-neutral-800 p-8 sm:p-12 min-h-[320px] transition-colors hover:bg-neutral-900/80 md:col-span-2 lg:col-span-1">
-                        <div class="flex justify-between items-start mb-12">
-                            <span
-                                class="font-mono text-[9px] uppercase tracking-[0.24em] text-neutral-500 group-hover:text-white transition-colors">03
-                                / Cashless Access</span>
-                            <span
-                                class="border border-neutral-700 bg-[#050505] px-3 py-1 font-mono text-[10px] text-neutral-400 group-hover:border-white group-hover:text-white transition-colors">
+                    <Link href="/admin/cashless-codes" class="group relative flex flex-col border-r border-b border-neutral-800 p-8 sm:p-10 min-h-[260px] transition-colors hover:bg-neutral-900/80">
+                        <div class="flex justify-between items-start mb-10">
+                            <span class="font-mono text-[9px] uppercase tracking-[0.24em] text-neutral-500 group-hover:text-white transition-colors">03 / Cashless Access</span>
+                            <span class="border border-neutral-700 bg-[#050505] px-3 py-1 font-mono text-[10px] text-neutral-400 group-hover:border-white group-hover:text-white transition-colors">
                                 {{ stats.cashless_codes_count ?? 0 }} READY
                             </span>
                         </div>
-
                         <div class="mt-auto">
-                            <h2 class="text-3xl sm:text-4xl font-normal uppercase tracking-tight mb-4">Cashless Codes
-                            </h2>
-                            <p
-                                class="font-mono text-xs text-neutral-500 leading-relaxed max-w-sm mb-8 group-hover:text-neutral-400 transition-colors">
-                                Buat kode unik sekali pakai (one-time code) untuk pengunjung yang melakukan pembayaran
-                                tunai lewat kasir/operator.
+                            <h2 class="text-2xl sm:text-3xl font-normal uppercase tracking-tight mb-3">Cashless Codes</h2>
+                            <p class="font-mono text-xs text-neutral-500 leading-relaxed max-w-sm mb-6 group-hover:text-neutral-400 transition-colors">
+                                Buat kode unik sekali pakai (one-time code) untuk pengunjung yang membayar tunai lewat operator.
                             </p>
-
-                            <div
-                                class="inline-flex items-center justify-between w-full border-t border-neutral-800 pt-6 group-hover:border-neutral-600 transition-colors">
-                                <span class="font-mono text-[10px] uppercase tracking-[0.2em] font-bold">GENERATE
-                                    CODES</span>
-                                <span
-                                    class="text-2xl font-light group-hover:translate-x-2 transition-transform">→</span>
+                            <div class="inline-flex items-center justify-between w-full border-t border-neutral-800 pt-5 group-hover:border-neutral-600 transition-colors">
+                                <span class="font-mono text-[10px] uppercase tracking-[0.2em] font-bold">GENERATE CODES</span>
+                                <span class="text-2xl font-light group-hover:translate-x-2 transition-transform">→</span>
                             </div>
                         </div>
                     </Link>
 
+                    <!-- MENU 4: TRANSACTIONS & REPORTS -->
+                    <Link href="/admin/transactions" class="group relative flex flex-col border-r border-b border-neutral-800 p-8 sm:p-10 min-h-[260px] transition-colors hover:bg-neutral-900/80">
+                        <div class="flex justify-between items-start mb-10">
+                            <span class="font-mono text-[9px] uppercase tracking-[0.24em] text-neutral-500 group-hover:text-white transition-colors">04 / Analytics & Logs</span>
+                            <span class="border border-neutral-700 bg-[#050505] px-3 py-1 font-mono text-[10px] text-emerald-400 group-hover:border-white transition-colors">
+                                {{ stats.total_sessions ?? 0 }} LOGS
+                            </span>
+                        </div>
+                        <div class="mt-auto">
+                            <h2 class="text-2xl sm:text-3xl font-normal uppercase tracking-tight mb-3">Transactions</h2>
+                            <p class="font-mono text-xs text-neutral-500 leading-relaxed max-w-sm mb-6 group-hover:text-neutral-400 transition-colors">
+                                Pantau riwayat sesi foto, rekap omzet QRIS, pemakaian voucher/cashless, dan ekspor laporan ke CSV.
+                            </p>
+                            <div class="inline-flex items-center justify-between w-full border-t border-neutral-800 pt-5 group-hover:border-neutral-600 transition-colors">
+                                <span class="font-mono text-[10px] uppercase tracking-[0.2em] font-bold">VIEW REPORTS</span>
+                                <span class="text-2xl font-light group-hover:translate-x-2 transition-transform">→</span>
+                            </div>
+                        </div>
+                    </Link>
                 </div>
             </main>
 

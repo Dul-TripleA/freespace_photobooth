@@ -1,13 +1,15 @@
 <?php
 
+use App\Http\Controllers\Admin\CashlessCodeController;
 use App\Http\Controllers\Admin\FrameController;
+use App\Http\Controllers\Admin\TransactionController;
 use App\Http\Controllers\Admin\VoucherController;
 use App\Http\Controllers\Kiosk\MediaUploadController;
 use App\Http\Controllers\Kiosk\PaymentController;
 use App\Http\Controllers\Kiosk\SessionController;
 use App\Http\Controllers\Public\GalleryController;
-use App\Http\Controllers\Admin\CashlessCodeController;
 use App\Models\BoothSession;
+use App\Models\CashlessCode;
 use App\Models\Frame;
 use App\Models\Voucher;
 use Illuminate\Support\Facades\Route;
@@ -76,13 +78,26 @@ Route::get('/gallery/{token?}', [GalleryController::class, 'show'])->name('galle
 // 5. Route Admin
 Route::prefix('admin')->name('admin.')->group(function () {
     Route::get('/', function () {
+        $todayPaid = BoothSession::whereDate('created_at', today())
+            ->where('payment_status', 'paid');
+
         return Inertia::render('Admin/Index', [
             'stats' => [
                 'frames_count' => Frame::count(),
-                'vouchers_count' => Voucher::count(),
+                'vouchers_count' => Voucher::where('is_active', true)->count(),
+                'cashless_codes_count' => CashlessCode::where('is_used', false)->count(),
+                'today_sessions' => (clone $todayPaid)->count(),
+                'today_qris_revenue' => (int) (clone $todayPaid)
+                    ->whereIn('payment_method', ['online', 'online_pay'])
+                    ->sum('amount'),
+                'total_sessions' => BoothSession::where('payment_status', 'paid')->count(),
             ],
         ]);
     })->name('dashboard');
+
+    // Laporan Transaksi & Statistik
+    Route::get('/transactions', [TransactionController::class, 'index'])->name('transactions.index');
+    Route::get('/transactions/export', [TransactionController::class, 'export'])->name('transactions.export');
 
     // Kelola Frame
     Route::get('/frames', [FrameController::class, 'index'])->name('frames.index');
@@ -95,6 +110,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::delete('/vouchers/{voucher}', [VoucherController::class, 'destroy'])->name('vouchers.destroy');
     Route::patch('/vouchers/{voucher}/toggle', [VoucherController::class, 'toggleActive'])->name('vouchers.toggle');
 
+    // Kelola Cashless Code
     Route::get('/cashless-codes', [CashlessCodeController::class, 'index'])->name('cashless-codes.index');
     Route::post('/cashless-codes', [CashlessCodeController::class, 'store'])->name('cashless-codes.store');
     Route::delete('/cashless-codes/{cashlessCode}', [CashlessCodeController::class, 'destroy'])->name('cashless-codes.destroy');

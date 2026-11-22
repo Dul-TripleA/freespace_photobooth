@@ -11,6 +11,10 @@ class BoothSession extends Model
 
     protected $guarded = [];
 
+    protected $casts = [
+        'paid_at' => 'datetime',
+    ];
+
     public function frame()
     {
         return $this->belongsTo(Frame::class);

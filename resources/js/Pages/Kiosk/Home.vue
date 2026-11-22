@@ -49,8 +49,8 @@ const startSession = () => {
 
             <div class="flex items-center gap-5 sm:gap-8">
                 <a href="/admin"
-                    class="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-400 transition-colors duration-300 hover:text-white sm:text-xs">
-                    Admin Frames
+                    class="mb-2 font-mono text-[10px] italic tracking-[0.16em] text-neutral-400 sm:text-xs">
+                    Procold Studio
                 </a>
 
                 <span class="hidden h-4 w-px bg-white/20 sm:block"></span>
