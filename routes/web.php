@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\AdminAuthController;
 use App\Http\Controllers\Admin\CashlessCodeController;
 use App\Http\Controllers\Admin\FrameController;
 use App\Http\Controllers\Admin\TransactionController;
@@ -31,7 +32,7 @@ Route::prefix('kiosk')->name('kiosk.')->group(function () {
     Route::get('/access', [SessionController::class, 'index'])->name('access');
     Route::post('/session/start', [SessionController::class, 'start'])->name('session.start');
 
-    // WAJIB ADA: endpoint polling status sesi cash dari Admin
+    // Endpoint polling status sesi cash dari Admin
     Route::get('/cash/check', [SessionController::class, 'checkCashSession'])->name('cash.check');
 
     // Pembayaran QRIS Dinamis
@@ -100,45 +101,68 @@ Route::post('/webhooks/qris-static', [PaymentController::class, 'webhook'])->nam
 // 4. Halaman Galeri Publik (Diakses dari HP saat scan QR Code)
 Route::get('/gallery/{token?}', [GalleryController::class, 'show'])->name('gallery.show');
 
-// 5. Route Admin
+// 5. Route Admin (Proteksi 2 Lapis Kode)
 Route::prefix('admin')->name('admin.')->group(function () {
-    Route::get('/', function () {
-        $todayPaid = BoothSession::whereDate('created_at', today())
-            ->where('payment_status', 'paid');
+    // 5A. Pintu Masuk Kode Admin (tanpa username)
+    Route::get('/login', [AdminAuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [AdminAuthController::class, 'login'])
+        ->middleware('throttle:10,1')
+        ->name('login.submit');
 
-        return Inertia::render('Admin/Index', [
-            'stats' => [
-                'frames_count' => Frame::count(),
-                'vouchers_count' => Voucher::where('is_active', true)->count(),
-                'cashless_codes_count' => CashlessCode::where('is_used', false)->count(),
-                'today_sessions' => (clone $todayPaid)->count(),
-                'today_qris_revenue' => (int) (clone $todayPaid)
-                    ->whereIn('payment_method', ['online', 'online_pay'])
-                    ->sum('amount'),
-                'total_sessions' => BoothSession::where('payment_status', 'paid')->count(),
-            ],
-        ]);
-    })->name('dashboard');
+    // 5B. Semua Menu Admin (wajib lolos Kode Admin)
+    Route::middleware('admin.access')->group(function () {
+        Route::post('/logout', [AdminAuthController::class, 'logout'])->name('logout');
 
-    // Laporan Transaksi & Statistik
-    Route::get('/transactions', [TransactionController::class, 'index'])->name('transactions.index');
-    Route::get('/transactions/export', [TransactionController::class, 'export'])->name('transactions.export');
+        // Pintu Masuk Kode Khusus Transaksi
+        Route::get('/transactions/unlock', [AdminAuthController::class, 'showTransactionUnlock'])
+            ->name('transactions.unlock');
+        Route::post('/transactions/unlock', [AdminAuthController::class, 'unlockTransaction'])
+            ->middleware('throttle:10,1')
+            ->name('transactions.unlock.submit');
+        Route::post('/transactions/lock', [AdminAuthController::class, 'lockTransaction'])
+            ->name('transactions.lock');
 
-    // Kelola Frame
-    Route::get('/frames', [FrameController::class, 'index'])->name('frames.index');
-    Route::post('/frames', [FrameController::class, 'store'])->name('frames.store');
-    Route::delete('/frames/{id}', [FrameController::class, 'destroy'])->name('frames.destroy');
+        // Control Center / Dashboard
+        Route::get('/', function () {
+            $todayPaid = BoothSession::whereDate('created_at', today())
+                ->where('payment_status', 'paid');
 
-    // Kelola Voucher
-    Route::get('/vouchers', [VoucherController::class, 'index'])->name('vouchers.index');
-    Route::post('/vouchers', [VoucherController::class, 'store'])->name('vouchers.store');
-    Route::delete('/vouchers/{voucher}', [VoucherController::class, 'destroy'])->name('vouchers.destroy');
-    Route::patch('/vouchers/{voucher}/toggle', [VoucherController::class, 'toggleActive'])->name('vouchers.toggle');
+            return Inertia::render('Admin/Index', [
+                'stats' => [
+                    'frames_count' => Frame::count(),
+                    'vouchers_count' => Voucher::where('is_active', true)->count(),
+                    'cashless_codes_count' => CashlessCode::where('is_used', false)->count(),
+                    'today_sessions' => (clone $todayPaid)->count(),
+                    'today_qris_revenue' => (int) (clone $todayPaid)
+                        ->whereIn('payment_method', ['online', 'online_pay'])
+                        ->sum('amount'),
+                    'total_sessions' => BoothSession::where('payment_status', 'paid')->count(),
+                ],
+            ]);
+        })->name('dashboard');
 
-    // Kelola & Aktivasi Sesi Pembayaran Cash
-    Route::get('/cashless-codes', [CashlessCodeController::class, 'index'])->name('cashless-codes.index');
-    Route::post('/cashless-codes', [CashlessCodeController::class, 'store'])->name('cashless-codes.store');
-    Route::post('/cashless-codes/{session}/activate', [CashlessCodeController::class, 'activate'])->name('cashless-codes.activate');
-    Route::post('/cashless-codes/deactivate', [CashlessCodeController::class, 'deactivate'])->name('cashless-codes.deactivate');
-    Route::delete('/cashless-codes/{session}', [CashlessCodeController::class, 'destroy'])->name('cashless-codes.destroy');
+        // Kelola Frame
+        Route::get('/frames', [FrameController::class, 'index'])->name('frames.index');
+        Route::post('/frames', [FrameController::class, 'store'])->name('frames.store');
+        Route::delete('/frames/{id}', [FrameController::class, 'destroy'])->name('frames.destroy');
+
+        // Kelola Voucher
+        Route::get('/vouchers', [VoucherController::class, 'index'])->name('vouchers.index');
+        Route::post('/vouchers', [VoucherController::class, 'store'])->name('vouchers.store');
+        Route::delete('/vouchers/{voucher}', [VoucherController::class, 'destroy'])->name('vouchers.destroy');
+        Route::patch('/vouchers/{voucher}/toggle', [VoucherController::class, 'toggleActive'])->name('vouchers.toggle');
+
+        // Kelola & Aktivasi Sesi Pembayaran Cash
+        Route::get('/cashless-codes', [CashlessCodeController::class, 'index'])->name('cashless-codes.index');
+        Route::post('/cashless-codes', [CashlessCodeController::class, 'store'])->name('cashless-codes.store');
+        Route::post('/cashless-codes/{session}/activate', [CashlessCodeController::class, 'activate'])->name('cashless-codes.activate');
+        Route::post('/cashless-codes/deactivate', [CashlessCodeController::class, 'deactivate'])->name('cashless-codes.deactivate');
+        Route::delete('/cashless-codes/{session}', [CashlessCodeController::class, 'destroy'])->name('cashless-codes.destroy');
+
+        // 5C. Khusus Menu Transaksi (wajib lolos Kode Admin + Kode Transaksi)
+        Route::middleware('admin.transaction')->group(function () {
+            Route::get('/transactions', [TransactionController::class, 'index'])->name('transactions.index');
+            Route::get('/transactions/export', [TransactionController::class, 'export'])->name('transactions.export');
+        });
+    });
 });
