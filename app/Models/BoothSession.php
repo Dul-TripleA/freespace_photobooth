@@ -11,6 +11,7 @@ class BoothSession extends Model
 
     protected $guarded = [];
 
+
     protected $casts = [
         'paid_at' => 'datetime',
     ];

@@ -52,22 +52,44 @@ Route::prefix('kiosk')->name('kiosk.')->group(function () {
         ]);
     })->name('capture');
 
+    // Lanjut ke sesi berikutnya (sesi 2/3 atau 3/3) untuk pembayaran Cash
+    Route::post('/session/{session}/next-cash', [SessionController::class, 'nextCashSession'])
+        ->name('session.next-cash');
+
     // Endpoint Upload Media
     Route::post('/session/{session}/upload', [MediaUploadController::class, 'upload'])->name('session.upload');
 
+    // Buat sesi baru otomatis dengan voucher yang sama dari halaman Result
+    Route::post('/session/{session}/repeat-voucher', [SessionController::class, 'repeatVoucher'])
+        ->name('session.repeat-voucher');
+
     // Halaman Hasil (QR Code & Print)
     Route::get('/session/{session}/result', function (BoothSession $session) {
-        $session->load(['frame', 'media']);
+        $session->load(['frame', 'media', 'voucher']);
 
         $composite = $session->media->firstWhere('type', 'composite_photo');
         $livePhotos = $session->media->where('type', 'pose_live')->sortBy('pose_number')->values();
         $tokenValue = $session->gallery_token ?? $session->session_code ?? $session->id;
+
+        // Cek apakah sesi ini memakai voucher yang masih aktif & kuotanya masih tersedia
+        $canRepeatVoucher = false;
+        if ($session->payment_method === 'voucher' && $session->voucher) {
+            $voucher = $session->voucher;
+            $notExpired = !$voucher->expires_at || !now()->greaterThan($voucher->expires_at);
+            $hasQuota = $voucher->quota === null || $voucher->used_count < $voucher->quota;
+            $canRepeatVoucher = $voucher->is_active && $notExpired && $hasQuota;
+        }
+
+        $canNextCashSession = $session->payment_method === 'cashless'
+            && (int) $session->remaining_sessions > 0;
 
         return Inertia::render('Kiosk/Result', [
             'session' => $session,
             'compositePhoto' => $composite ? $composite->file_path : null,
             'livePhotos' => $livePhotos,
             'galleryUrl' => url('/gallery/' . $tokenValue),
+            'canRepeatVoucher' => $canRepeatVoucher,
+            'canNextCashSession' => $canNextCashSession,
         ]);
     })->name('result');
 });

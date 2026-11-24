@@ -185,4 +185,72 @@ class SessionController extends Controller
             'session_id' => $sessionId,
         ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
+
+    public function repeatVoucher(BoothSession $session)
+    {
+        if ($session->payment_method !== 'voucher' || !$session->voucher_id) {
+            return redirect()->route('kiosk.welcome');
+        }
+
+        $voucher = Voucher::where('id', $session->voucher_id)
+            ->where('is_active', true)
+            ->first();
+
+        // Jika voucher sudah nonaktif, kedaluwarsa, atau kuota habis, kembalikan ke halaman awal
+        if (
+            !$voucher ||
+            ($voucher->expires_at && now()->greaterThan($voucher->expires_at)) ||
+            ($voucher->quota !== null && $voucher->used_count >= $voucher->quota)
+        ) {
+            return redirect()->route('kiosk.welcome');
+        }
+
+        // Buat sesi baru dengan voucher yang sama
+        $newSession = BoothSession::create([
+            'session_code' => strtoupper(Str::random(8)),
+            'invoice_number' => null,
+            'gallery_token' => Str::random(12),
+            'payment_method' => 'voucher',
+            'payment_status' => 'paid',
+            'amount' => 0,
+            'voucher_id' => $voucher->id,
+            'paid_at' => now(),
+        ]);
+
+        // Catatan: jika used_count voucher di aplikasi Anda di-increment di MediaUploadController,
+        // biarkan baris di bawah tetap dikomentari. Jika belum ada increment di mana pun, aktifkan baris ini:
+        // $voucher->increment('used_count');
+
+        return redirect()->route('kiosk.frame.index', ['session' => $newSession->id]);
+    }
+
+    public function nextCashSession(BoothSession $session)
+    {
+        if ($session->payment_method !== 'cashless' || (int) $session->remaining_sessions <= 0) {
+            return redirect()->route('kiosk.welcome');
+        }
+
+        $nextRemaining = (int) $session->remaining_sessions - 1;
+        $nextNumber = (int) $session->session_number + 1;
+        $baseCode = preg_replace('/-\d+$/', '', $session->session_code);
+
+        // Habiskan sisa kuota di sesi lama agar tidak bisa diklik ganda
+        $session->update(['remaining_sessions' => 0]);
+
+        $newSession = BoothSession::create([
+            'session_code' => "{$baseCode}-{$nextNumber}",
+            'invoice_number' => null,
+            'gallery_token' => Str::random(12),
+            'payment_method' => 'cashless',
+            'payment_status' => 'paid',
+            'amount' => 0, // Sudah dibayar di sesi 1 agar omzet tidak dobel
+            'max_sessions' => $session->max_sessions,
+            'session_number' => $nextNumber,
+            'remaining_sessions' => $nextRemaining,
+            'voucher_id' => null,
+            'paid_at' => now(),
+        ]);
+
+        return redirect()->route('kiosk.frame.index', ['session' => $newSession->id]);
+    }
 }
