@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Public;
 
 use App\Http\Controllers\Controller;
 use App\Models\BoothSession;
+use App\Models\Frame;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -15,53 +16,85 @@ class GalleryController extends Controller
     {
         $token = (string) ($token ?? $request->query('token'));
 
-        $session = BoothSession::with('media')
+        $session = BoothSession::with(['frame', 'media'])
             ->where(function ($q) use ($token) {
                 $q->where('gallery_token', $token)
                     ->orWhere('session_code', $token);
 
-                if (\Illuminate\Support\Str::isUuid($token)) {
+                if (Str::isUuid($token)) {
                     $q->orWhere('id', $token);
                 }
             })
             ->firstOrFail();
 
-        $formatMedia = function ($item) {
-            if (!$item) return null;
+        $formatUrl = function (?string $rawPath): string {
+            if (!$rawPath) {
+                return '';
+            }
+
+            if (
+                str_starts_with($rawPath, 'http://') ||
+                str_starts_with($rawPath, 'https://') ||
+                str_starts_with($rawPath, '/')
+            ) {
+                return $rawPath;
+            }
+
+            return Storage::url($rawPath);
+        };
+
+        $formatMedia = function ($item, $index = null) use ($formatUrl) {
+            if (!$item) {
+                return null;
+            }
 
             $data = $item->toArray();
             $rawPath = $data['file_path'] ?? $data['url'] ?? $data['path'] ?? '';
 
-            $url = '';
-            if ($rawPath) {
-                if (str_starts_with($rawPath, 'http') || str_starts_with($rawPath, '/storage/')) {
-                    $url = $rawPath;
-                } else {
-                    $url = Storage::url($rawPath);
-                }
-            }
-
             return [
                 'id' => $item->id,
                 'type' => $data['type'] ?? '',
-                'pose_number' => $data['pose_number'] ?? null,
-                'url' => $url,
+                'pose_number' => $data['pose_number'] ?? ($index !== null ? $index + 1 : null),
+                'url' => $formatUrl($rawPath),
             ];
         };
 
         $media = $session->media ?? collect();
 
-        $compositeItem = $media->first(fn($m) => in_array($m->type, ['composite_photo', 'composite', 'strip']));
-        $gifItem = $media->first(fn($m) => in_array($m->type, ['gif', 'animation']));
-        $rawItems = $media->filter(fn($m) => in_array($m->type, ['raw_photo', 'raw', 'pose']))->sortBy('pose_number');
-        $liveItems = $media->filter(fn($m) => in_array($m->type, ['pose_live', 'live_photo', 'video']))->sortBy('pose_number');
+        $compositeItem = $media->first(fn ($m) => in_array($m->type, ['composite_photo', 'composite', 'strip'], true));
+        $gifItem = $media->first(fn ($m) => in_array($m->type, ['gif', 'animation'], true));
+        $rawItems = $media->filter(fn ($m) => in_array($m->type, ['raw_photo', 'raw', 'pose'], true))->sortBy('pose_number')->values();
+        $liveItems = $media->filter(fn ($m) => in_array($m->type, ['pose_live', 'live_photo', 'video'], true))->sortBy('pose_number')->values();
+
+        // Fallback jika relasi frame belum ter-hydrate
+        $frame = $session->frame ?? ($session->frame_id ? Frame::find($session->frame_id) : null);
+
+        $slotsConfig = [];
+        if ($frame && $frame->slots_config) {
+            $slotsConfig = is_string($frame->slots_config)
+                ? (json_decode($frame->slots_config, true) ?: [])
+                : $frame->slots_config;
+        }
 
         return Inertia::render('Gallery', [
-            'session' => $session,
+            'session' => [
+                'id' => $session->id,
+                'session_code' => $session->session_code,
+                'selected_filter' => $session->selected_filter ?? 'normal',
+                'created_at' => $session->created_at,
+            ],
+            'frame' => $frame ? [
+                'id' => $frame->id,
+                'name' => $frame->name,
+                'overlay_path' => $formatUrl($frame->overlay_path),
+                'canvas_width' => (int) ($frame->canvas_width ?: 1200),
+                'canvas_height' => (int) ($frame->canvas_height ?: 1800),
+                'slots_config' => array_values($slotsConfig),
+            ] : null,
             'compositePhoto' => $formatMedia($compositeItem),
             'gifMedia' => $formatMedia($gifItem),
-            'rawPhotos' => $rawItems->map($formatMedia)->values(),
-            'livePhotos' => $liveItems->map($formatMedia)->values(),
+            'rawPhotos' => $rawItems->map(fn ($item, $idx) => $formatMedia($item, $idx))->values(),
+            'livePhotos' => $liveItems->map(fn ($item, $idx) => $formatMedia($item, $idx))->values(),
         ]);
     }
 }

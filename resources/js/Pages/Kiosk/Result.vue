@@ -23,6 +23,7 @@ const props = defineProps({
 });
 
 const isPrinting = ref(false);
+const hasPrinted = ref(false);
 const isStartingNew = ref(false);
 let autoPrintTimer = null;
 
@@ -49,7 +50,10 @@ const runAutoPrintOnce = () => {
     if (!props.session?.id || !printablePhotoUrl.value) return;
 
     const printKey = `printed_session_${props.session.id}`;
-    if (sessionStorage.getItem(printKey)) return;
+    if (sessionStorage.getItem(printKey)) {
+        hasPrinted.value = true;
+        return;
+    }
 
     if (autoPrintTimer) clearTimeout(autoPrintTimer);
 
@@ -57,7 +61,9 @@ const runAutoPrintOnce = () => {
     autoPrintTimer = setTimeout(async () => {
         sessionStorage.setItem(printKey, "true");
         const ok = await triggerPrint();
-        if (!ok) {
+        if (ok) {
+            hasPrinted.value = true;
+        } else {
             sessionStorage.removeItem(printKey);
         }
     }, 800);
@@ -389,36 +395,55 @@ const qrCodeSrc = computed(() => {
 
                     <div class="mt-2 shrink-0 space-y-2 sm:mt-3">
                         <!-- Panel Kontrol Mesin Cetak (Tanpa Print Count) -->
-                        <div
-                            class="flex items-center justify-between gap-2 border border-neutral-800 bg-[#050505] p-2.5 sm:p-3">
-                            <div class="min-w-0">
-                                <p class="font-mono text-[8px] uppercase tracking-[0.18em] text-neutral-500">
-                                    PRINTER STATUS
-                                </p>
-                                <p class="truncate font-mono text-[10px] uppercase text-white sm:text-xs">
-                                    {{ isPrinting ? "MENCETAK FOTO..." : "READY // 4R THERMAL" }}
-                                </p>
+                        <!-- Panel Status Auto Print (Tanpa Tombol Manual) -->
+                            <div
+                                class="flex items-center justify-between gap-2 border border-neutral-800 bg-[#050505] p-2.5 sm:p-3">
+                                <div class="min-w-0">
+                                    <p class="font-mono text-[8px] uppercase tracking-[0.18em] text-neutral-500">
+                                        AUTO PRINT // 4R THERMAL
+                                    </p>
+                                    <p class="truncate font-mono text-[10px] uppercase text-white sm:text-xs">
+                                        {{
+                                            isPrinting
+                                                ? "MENCETAK FOTO OTOMATIS..."
+                                                : hasPrinted
+                                                    ? "TERKIRIM KE PRINTER • AMBIL FOTO ANDA"
+                                        : "MENYIAPKAN CETAK OTOMATIS..."
+                                        }}
+                                    </p>
+                                </div>
+
+                                <span
+                                    class="inline-flex shrink-0 items-center gap-1.5 border px-2.5 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.14em]"
+                                    :class="isPrinting
+                                            ? 'border-amber-400/50 bg-amber-500/10 text-amber-300'
+                                            : hasPrinted
+                                                ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-400'
+                                                : 'border-neutral-700 bg-neutral-900 text-neutral-400'
+                                        ">
+                                    <span class="h-1.5 w-1.5 rounded-full" :class="isPrinting
+                                            ? 'animate-ping bg-amber-400'
+                                            : hasPrinted
+                                                ? 'bg-emerald-400'
+                                                : 'animate-pulse bg-neutral-400'
+                                        "></span>
+                                    {{ isPrinting ? "PRINTING" : hasPrinted ? "SENT" : "AUTO" }}
+                                </span>
                             </div>
-
-                            <button type="button" @click="triggerPrint()" :disabled="isPrinting || !printablePhotoUrl"
-                                class="shrink-0 bg-white px-4 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-black transition hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-40 sm:text-xs">
-                                {{ isPrinting ? "WAIT..." : "PRINT" }}
+                            <button type="button" @click="startNewSession" :disabled="isStartingNew"
+                                class="flex w-full items-center justify-between bg-white px-5 py-3.5 font-mono text-xs font-bold uppercase tracking-[0.18em] text-black transition hover:bg-neutral-200 disabled:opacity-40">
+                                <span>
+                                    {{
+                                        isStartingNew
+                                            ? "MEMBUKA SESI..."
+                                            : canNextCashSession
+                                                ? `LANJUT SESI ${(session?.session_number || 1) + 1} / ${session?.max_sessions ||
+                                                1}`
+                                                : "MULAI SESI BARU"
+                                    }}
+                                </span>
+                                <span class="text-base">→</span>
                             </button>
-                        </div>
-
-                        <button type="button" @click="startNewSession" :disabled="isStartingNew"
-                            class="flex w-full items-center justify-between bg-white px-5 py-3.5 font-mono text-xs font-bold uppercase tracking-[0.18em] text-black transition hover:bg-neutral-200 disabled:opacity-40">
-                            <span>
-                                {{
-                                    isStartingNew
-                                        ? "MEMBUKA SESI..."
-                                        : canNextCashSession
-                                            ? `LANJUT SESI ${(session?.session_number || 1) + 1} / ${session?.max_sessions || 1}`
-                                : "MULAI SESI BARU"
-                                }}
-                            </span>
-                            <span class="text-base">→</span>
-                        </button>
                     </div>
                 </section>
             </main>

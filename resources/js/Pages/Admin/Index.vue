@@ -41,8 +41,12 @@ const props = defineProps({
                     </h1>
                 </div>
 
-                <!-- KANAN: Grup Tombol Aksi (Sejajar & Sama Tinggi) -->
                 <div class="flex shrink-0 flex-wrap items-center gap-3">
+                    <Link href="/admin/session-history"
+                        class="inline-flex h-11 items-center justify-center gap-2 border border-neutral-600 bg-neutral-900 px-5 font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-white transition hover:border-white hover:bg-white hover:text-black active:scale-95">
+                        <span>RIWAYAT SESI</span>
+                    </Link>
+
                     <Link href="/"
                         class="inline-flex h-11 items-center justify-center gap-2.5 bg-white px-5 font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-black transition hover:bg-neutral-200 active:scale-95">
                         <span>BUKA KIOSK</span>

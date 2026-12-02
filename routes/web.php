@@ -15,6 +15,7 @@ use App\Models\Frame;
 use App\Models\Voucher;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+use App\Http\Controllers\Admin\SessionHistoryController;
 
 // 1. Halaman Awal (Animasi Photobooth & Tutorial)
 Route::get('/', function () {
@@ -164,5 +165,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('/transactions', [TransactionController::class, 'index'])->name('transactions.index');
             Route::get('/transactions/export', [TransactionController::class, 'export'])->name('transactions.export');
         });
+
+        // Riwayat Sesi & Print Manual (Recovery Auto-Print)
+        Route::get('/session-history', [SessionHistoryController::class, 'index'])
+            ->name('session-history.index');
     });
 });
