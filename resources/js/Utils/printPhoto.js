@@ -1,117 +1,138 @@
-// resources/js/Utils/printPhoto.js
-
-export const printCompositePhoto = (imageUrl, copies = 1) => {
+export function printCompositePhoto(imageUrl, copies = 1) {
     return new Promise((resolve, reject) => {
-        // Hapus iframe print sebelumnya jika masih ada
-        const existingIframe = document.getElementById('silent-print-frame');
-        if (existingIframe) {
-            document.body.removeChild(existingIframe);
+        if (!imageUrl) {
+            reject(new Error("URL foto kosong."));
+            return;
         }
 
-        // Buat iframe tersembunyi
-        const iframe = document.createElement('iframe');
-        iframe.id = 'silent-print-frame';
-        iframe.style.position = 'fixed';
-        iframe.style.right = '0';
-        iframe.style.bottom = '0';
-        iframe.style.width = '0';
-        iframe.style.height = '0';
-        iframe.style.border = '0';
-        document.body.appendChild(iframe);
+        // Bersihkan iframe print sebelumnya jika masih tersisa
+        const existing = document.getElementById("selfbooth-print-frame");
+        if (existing) existing.remove();
 
-        const doc = iframe.contentWindow.document;
+        // Preload gambar dulu agar tidak mencetak halaman putih
+        const preload = new Image();
+        preload.onload = () => {
+            const iframe = document.createElement("iframe");
+            iframe.id = "selfbooth-print-frame";
+            iframe.style.position = "fixed";
+            iframe.style.left = "-9999px";
+            iframe.style.top = "0";
+            iframe.style.width = "100mm";
+            iframe.style.height = "148mm";
+            iframe.style.border = "0";
+            iframe.style.visibility = "hidden";
+            document.body.appendChild(iframe);
 
-        // Buat halaman cetak sebanyak jumlah copies yang diminta
-        let imagesHtml = '';
-        for (let i = 0; i < copies; i++) {
-            imagesHtml += `
-                <div class="print-page">
-                    <img src="${imageUrl}" onload="window.checkLoaded()" onerror="window.handleError()" />
-                </div>
-            `;
+            const doc = iframe.contentWindow?.document;
+            if (!doc) {
+                iframe.remove();
+                reject(new Error("Gagal membuat frame cetak."));
+                return;
+            }
+
+            const count = Math.max(1, Number(copies) || 1);
+            const pagesHtml = Array.from({ length: count })
+                .map(
+                    () => `
+                    <div class="page">
+                        <img src="${imageUrl}" alt="Composite Photo" />
+                    </div>
+                `,
+                )
+                .join("");
+
+            doc.open();
+            doc.write(`<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Print 4R</title>
+    <style>
+        @page {
+            size: 100mm 148mm;
+            margin: 0;
         }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        html, body {
+            width: 100mm;
+            height: 148mm;
+            margin: 0;
+            padding: 0;
+            background: #ffffff;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .page {
+            width: 100mm;
+            height: 148mm;
+            overflow: hidden;
+            page-break-after: always;
+            break-after: page;
+        }
+        .page:last-child {
+            page-break-after: auto;
+            break-after: auto;
+        }
+        .page img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+    </style>
+</head>
+<body>${pagesHtml}</body>
+</html>`);
+            doc.close();
 
-        // Tulis struktur HTML & CSS khusus ukuran kertas 4R (4x6 inch) tanpa margin
-        doc.open();
-        doc.write(`
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <title>Print Photobooth</title>
-                <style>
-                    @page {
-                        size: 4in 6in; /* Standar kertas 4R mesin cetak photobooth */
-                        margin: 0mm;   /* Wajib 0 agar Full-Bleed / Borderless */
+            const executePrint = () => {
+                try {
+                    const win = iframe.contentWindow;
+                    if (!win) {
+                        iframe.remove();
+                        reject(new Error("Window cetak tidak tersedia."));
+                        return;
                     }
-                    * {
-                        margin: 0;
-                        padding: 0;
-                        box-sizing: border-box;
-                    }
-                    html, body {
-                        width: 100%;
-                        height: 100%;
-                        background: #000;
-                        -webkit-print-color-adjust: exact;
-                        print-color-adjust: exact;
-                    }
-                    .print-page {
-                        width: 100vw;
-                        height: 100vh;
-                        page-break-after: always;
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                        overflow: hidden;
-                    }
-                    .print-page:last-child {
-                        page-break-after: auto;
-                    }
-                    img {
-                        width: 100%;
-                        height: 100%;
-                        object-fit: cover;
-                        display: block;
-                    }
-                </style>
-            </head>
-            <body>
-                ${imagesHtml}
-                <script>
-                    let loadedCount = 0;
-                    const totalImages = ${copies};
 
-                    window.checkLoaded = function() {
-                        loadedCount++;
-                        if (loadedCount === totalImages) {
-                            setTimeout(() => {
-                                window.focus();
-                                window.print();
-                                window.parent.postMessage('print-triggered', '*');
-                            }, 300);
-                        }
+                    let done = false;
+                    const cleanup = () => {
+                        if (done) return;
+                        done = true;
+                        setTimeout(() => iframe.remove(), 2000);
+                        resolve();
                     };
 
-                    window.handleError = function() {
-                        window.parent.postMessage('print-error', '*');
-                    };
-                <\/script>
-            </body>
-            </html>
-        `);
-        doc.close();
+                    win.onafterprint = cleanup;
+                    win.focus();
+                    win.print();
 
-        // Dengarkan sinyal selesai dari iframe
-        const messageHandler = (event) => {
-            if (event.data === 'print-triggered') {
-                window.removeEventListener('message', messageHandler);
-                resolve(true);
-            } else if (event.data === 'print-error') {
-                window.removeEventListener('message', messageHandler);
-                reject(new Error('Gagal memuat gambar untuk dicetak.'));
+                    // Fallback agar promise tetap selesai di mode --kiosk-printing
+                    setTimeout(cleanup, 10000);
+                } catch (err) {
+                    iframe.remove();
+                    reject(err);
+                }
+            };
+
+            const iframeImg = doc.querySelector("img");
+            if (iframeImg && !iframeImg.complete) {
+                iframeImg.onload = () => setTimeout(executePrint, 300);
+                iframeImg.onerror = () => {
+                    iframe.remove();
+                    reject(new Error("Gagal memuat gambar ke frame cetak."));
+                };
+            } else {
+                setTimeout(executePrint, 300);
             }
         };
 
-        window.addEventListener('message', messageHandler);
+        preload.onerror = () => {
+            reject(new Error("Gagal mengunduh gambar untuk dicetak."));
+        };
+        preload.src = imageUrl;
     });
-};
+}

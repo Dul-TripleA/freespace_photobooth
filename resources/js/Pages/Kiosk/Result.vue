@@ -1,6 +1,6 @@
 <script setup>
 import { Head, Link, router } from "@inertiajs/vue3";
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { printCompositePhoto } from "@/Utils/printPhoto";
 
 const props = defineProps({
@@ -16,30 +16,28 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
-    canRepeatVoucher: {
-        type: Boolean,
-        default: false,
-    },
     canNextCashSession: {
         type: Boolean,
         default: false,
     },
 });
 
-
 const isPrinting = ref(false);
 const isStartingNew = ref(false);
+let autoPrintTimer = null;
 
 const printablePhotoUrl = computed(() => props.compositePhoto || null);
 
 const triggerPrint = async () => {
-    if (isPrinting.value || !printablePhotoUrl.value) return;
+    if (isPrinting.value || !printablePhotoUrl.value) return false;
 
     isPrinting.value = true;
     try {
         await printCompositePhoto(printablePhotoUrl.value, 1);
+        return true;
     } catch (err) {
         console.error("Print Error:", err);
+        return false;
     } finally {
         setTimeout(() => {
             isPrinting.value = false;
@@ -51,10 +49,18 @@ const runAutoPrintOnce = () => {
     if (!props.session?.id || !printablePhotoUrl.value) return;
 
     const printKey = `printed_session_${props.session.id}`;
-    if (!sessionStorage.getItem(printKey)) {
+    if (sessionStorage.getItem(printKey)) return;
+
+    if (autoPrintTimer) clearTimeout(autoPrintTimer);
+
+    // Tunggu 800ms agar transisi halaman Inertia & gambar selesai termuat
+    autoPrintTimer = setTimeout(async () => {
         sessionStorage.setItem(printKey, "true");
-        triggerPrint();
-    }
+        const ok = await triggerPrint();
+        if (!ok) {
+            sessionStorage.removeItem(printKey);
+        }
+    }, 800);
 };
 
 const startNewSession = () => {
@@ -71,7 +77,10 @@ const startNewSession = () => {
                 },
             },
         );
-    } else if (props.session?.payment_method === "voucher" && props.canRepeatVoucher) {
+    } else if (
+        props.session?.payment_method === "voucher" &&
+        props.canRepeatVoucher
+    ) {
         router.post(
             `/kiosk/session/${props.session.id}/repeat-voucher`,
             {},
@@ -90,6 +99,10 @@ onMounted(() => {
     runAutoPrintOnce();
 });
 
+onBeforeUnmount(() => {
+    if (autoPrintTimer) clearTimeout(autoPrintTimer);
+});
+
 watch(printablePhotoUrl, (newUrl) => {
     if (newUrl) {
         runAutoPrintOnce();
@@ -105,7 +118,9 @@ const slotsConfig = computed(() => {
 });
 
 const canvasWidth = computed(() => props.session?.frame?.canvas_width || 1200);
-const canvasHeight = computed(() => props.session?.frame?.canvas_height || 1800);
+const canvasHeight = computed(
+    () => props.session?.frame?.canvas_height || 1800,
+);
 const overlayPath = computed(() => props.session?.frame?.overlay_path || null);
 
 // URL QR Code otomatis berdasarkan galleryUrl
@@ -114,7 +129,6 @@ const qrCodeSrc = computed(() => {
     return `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(url)}`;
 });
 </script>
-
 <template>
 
     <Head title="Hasil Photobooth - Kiosk" />
