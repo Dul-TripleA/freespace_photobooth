@@ -7,13 +7,10 @@ use App\Models\BoothSession;
 use App\Models\Frame;
 use App\Models\Voucher;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
-use Illuminate\Validation\ValidationException;
-use App\Models\CashlessCode;
-use Illuminate\Support\Facades\DB;
-
-use Illuminate\Support\Facades\Cache;
 
 class SessionController extends Controller
 {
@@ -114,56 +111,123 @@ class SessionController extends Controller
         return redirect()->route('kiosk.frame.index', ['session' => $session->id]);
     }
 
-    // Menampilkan halaman pilih frame
-    public function frameIndex(BoothSession $session)
+    // Helper: Ambil daftar frame sesuai aturan voucher eksklusif / publik
+    private function getAvailableFrames(BoothSession $session)
     {
-        // Load relasi voucher beserta frame yang ditautkan kepadanya
         $session->load('voucher.frames');
 
-        // Cek apakah user menggunakan Voucher dan vouchernya ada
         if ($session->payment_method === 'voucher' && $session->voucher) {
-
-            // JIKA VOUCHER PUNYA FRAME KHUSUS = VOUCHER EKSKLUSIF
             if ($session->voucher->frames->count() > 0) {
-                // HANYA tampilkan frame yang ditautkan ke voucher ini (Frame publik disembunyikan)
-                $frames = $session->voucher->frames;
-            }
-            // JIKA VOUCHER TIDAK PUNYA FRAME KHUSUS = VOUCHER BIASA / DISKON REGULER
-            else {
-                // HANYA tampilkan frame publik (Frame eksklusif disembunyikan)
-                $frames = Frame::where('is_public', true)->get();
+                return $session->voucher->frames;
             }
         }
-        // JIKA MENGGUNAKAN CASHLESS / ONLINE PAY
-        else {
-            // HANYA tampilkan frame publik
-            $frames = Frame::where('is_public', true)->get();
+
+        return Frame::where('is_public', true)->get();
+    }
+
+    // Menampilkan halaman pilih frame awal (sebelum capture)
+    public function frameIndex(BoothSession $session)
+    {
+        // Jika sudah selesai foto, tidak boleh balik pilih frame awal / foto ulang
+        if ($session->capture_completed_at) {
+            return redirect()->route('kiosk.session.select', ['session' => $session->id]);
         }
 
         return Inertia::render('Kiosk/SelectFrame', [
             'session' => $session,
-            'frames' => $frames
+            'frames' => $this->getAvailableFrames($session),
         ]);
     }
 
-    // Memproses saat pengunjung memilih satu frame
+    // Memproses saat pengunjung memilih satu frame awal
     public function selectFrame(Request $request, BoothSession $session)
     {
+        if ($session->capture_completed_at) {
+            return redirect()->route('kiosk.session.select', ['session' => $session->id]);
+        }
+
         $validated = $request->validate([
-            'frame_id' => 'required|exists:frames,id'
+            'frame_id' => 'required|exists:frames,id',
         ]);
 
         $session->update([
-            'frame_id' => $validated['frame_id']
+            'frame_id' => $validated['frame_id'],
         ]);
 
-        // Lanjut ke halaman kamera (Capture)
         return redirect()->route('kiosk.capture', ['session' => $session->id]);
+    }
+
+    // Halaman Capture (bebas foto 5 menit, terkunci jika capture_completed_at sudah terisi)
+    public function capture(BoothSession $session)
+    {
+        if ($session->capture_completed_at) {
+            return redirect()->route('kiosk.session.select', ['session' => $session->id]);
+        }
+
+        $session->load('frame');
+
+        if (!$session->frame) {
+            return redirect()->route('kiosk.frame.index', ['session' => $session->id]);
+        }
+
+        $manifestPath = "sessions/{$session->id}/shots/manifest.json";
+        $initialShots = Storage::disk('public')->exists($manifestPath)
+            ? json_decode(Storage::disk('public')->get($manifestPath), true) ?? []
+            : [];
+
+        return Inertia::render('Kiosk/Capture', [
+            'session' => $session,
+            'frame' => $session->frame,
+            'initialShots' => $initialShots,
+        ]);
+    }
+
+    // Kunci sesi capture setelah pengunjung selesai foto atau waktu 5 menit habis
+    public function finishCapture(BoothSession $session)
+    {
+        if (!$session->capture_completed_at) {
+            $session->update([
+                'capture_completed_at' => now(),
+            ]);
+        }
+
+        return redirect()->route('kiosk.session.select', ['session' => $session->id]);
+    }
+
+    // Halaman Pilih Foto & Ganti Frame (tanpa bisa kembali ke sesi foto)
+    public function selectPhotos(BoothSession $session)
+    {
+        $manifestPath = "sessions/{$session->id}/shots/manifest.json";
+        $shots = Storage::disk('public')->exists($manifestPath)
+            ? json_decode(Storage::disk('public')->get($manifestPath), true)
+            : [];
+
+        if (empty($shots)) {
+            if ($session->capture_completed_at) {
+                return redirect()->route('kiosk.welcome');
+            }
+
+            return redirect()->route('kiosk.capture', ['session' => $session->id]);
+        }
+
+        // Pastikan sesi terkunci jika pengunjung langsung masuk ke halaman select
+        if (!$session->capture_completed_at) {
+            $session->update(['capture_completed_at' => now()]);
+        }
+
+        $frames = $this->getAvailableFrames($session);
+        $session->load('frame');
+
+        return Inertia::render('Kiosk/Select', [
+            'session' => $session,
+            'frame' => $session->frame ?? $frames->first(),
+            'frames' => $frames,
+            'shots' => $shots,
+        ]);
     }
 
     public function result(BoothSession $session)
     {
-        // Muat relasi frame dan media sekaligus
         $session->load(['frame', 'media']);
 
         $composite = $session->media->firstWhere('type', 'composite_photo');
@@ -196,7 +260,6 @@ class SessionController extends Controller
             ->where('is_active', true)
             ->first();
 
-        // Jika voucher sudah nonaktif, kedaluwarsa, atau kuota habis, kembalikan ke halaman awal
         if (
             !$voucher ||
             ($voucher->expires_at && now()->greaterThan($voucher->expires_at)) ||
@@ -205,7 +268,6 @@ class SessionController extends Controller
             return redirect()->route('kiosk.welcome');
         }
 
-        // Buat sesi baru dengan voucher yang sama
         $newSession = BoothSession::create([
             'session_code' => strtoupper(Str::random(8)),
             'invoice_number' => null,
@@ -216,10 +278,6 @@ class SessionController extends Controller
             'voucher_id' => $voucher->id,
             'paid_at' => now(),
         ]);
-
-        // Catatan: jika used_count voucher di aplikasi Anda di-increment di MediaUploadController,
-        // biarkan baris di bawah tetap dikomentari. Jika belum ada increment di mana pun, aktifkan baris ini:
-        // $voucher->increment('used_count');
 
         return redirect()->route('kiosk.frame.index', ['session' => $newSession->id]);
     }
@@ -234,7 +292,6 @@ class SessionController extends Controller
         $nextNumber = (int) $session->session_number + 1;
         $baseCode = preg_replace('/-\d+$/', '', $session->session_code);
 
-        // Habiskan sisa kuota di sesi lama agar tidak bisa diklik ganda
         $session->update(['remaining_sessions' => 0]);
 
         $newSession = BoothSession::create([
@@ -243,7 +300,7 @@ class SessionController extends Controller
             'gallery_token' => Str::random(12),
             'payment_method' => 'cashless',
             'payment_status' => 'paid',
-            'amount' => 0, // Sudah dibayar di sesi 1 agar omzet tidak dobel
+            'amount' => 0,
             'max_sessions' => $session->max_sessions,
             'session_number' => $nextNumber,
             'remaining_sessions' => $nextRemaining,

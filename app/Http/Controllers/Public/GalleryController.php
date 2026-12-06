@@ -66,6 +66,26 @@ class GalleryController extends Controller
         $rawItems = $media->filter(fn ($m) => in_array($m->type, ['raw_photo', 'raw', 'pose'], true))->sortBy('pose_number')->values();
         $liveItems = $media->filter(fn ($m) => in_array($m->type, ['pose_live', 'live_photo', 'video'], true))->sortBy('pose_number')->values();
 
+        // Ambil semua foto hasil capture sesi dari manifest.json
+        $manifestPath = "sessions/{$session->id}/shots/manifest.json";
+        $manifestShots = Storage::disk('public')->exists($manifestPath)
+            ? (json_decode(Storage::disk('public')->get($manifestPath), true) ?: [])
+            : [];
+
+        $allShots = collect($manifestShots)
+            ->map(function ($shot, $idx) use ($formatUrl) {
+                $photoSource = $shot['photo_url'] ?? $shot['photo_path'] ?? '';
+                $liveSource = $shot['live_url'] ?? $shot['live_path'] ?? '';
+
+                return [
+                    'id' => $shot['id'] ?? "shot-{$idx}",
+                    'photo_url' => $formatUrl($photoSource),
+                    'live_url' => $liveSource ? $formatUrl($liveSource) : null,
+                ];
+            })
+            ->filter(fn ($shot) => !empty($shot['photo_url']))
+            ->values();
+
         // Fallback jika relasi frame belum ter-hydrate
         $frame = $session->frame ?? ($session->frame_id ? Frame::find($session->frame_id) : null);
 
@@ -95,6 +115,7 @@ class GalleryController extends Controller
             'gifMedia' => $formatMedia($gifItem),
             'rawPhotos' => $rawItems->map(fn ($item, $idx) => $formatMedia($item, $idx))->values(),
             'livePhotos' => $liveItems->map(fn ($item, $idx) => $formatMedia($item, $idx))->values(),
+            'allShots' => $allShots,
         ]);
     }
 }

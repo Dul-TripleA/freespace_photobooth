@@ -94,6 +94,12 @@ Route::prefix('kiosk')->name('kiosk.')->group(function () {
             'canNextCashSession' => $canNextCashSession,
         ]);
     })->name('result');
+    Route::post('/session/{session}/shot', [MediaUploadController::class, 'storeShot'])
+        ->name('session.shot');
+    Route::post('/session/{session}/finish-capture', [SessionController::class, 'finishCapture'])
+        ->name('session.finish-capture');
+    Route::get('/session/{session}/select', [SessionController::class, 'selectPhotos'])
+        ->name('session.select');
 });
 
 // 3. Webhook Pembayaran QRIS
