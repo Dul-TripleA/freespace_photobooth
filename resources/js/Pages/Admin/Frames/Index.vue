@@ -1,6 +1,6 @@
 <script setup>
-import { Head, useForm, router } from "@inertiajs/vue3";
-import { ref, computed, watch } from "vue";
+import { Head, useForm, router, usePage } from "@inertiajs/vue3";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 
 const props = defineProps({
     frames: {
@@ -9,7 +9,10 @@ const props = defineProps({
     },
 });
 
+const page = usePage();
 const previewImage = ref(null);
+const fileInput = ref(null);
+const serverError = ref("");
 
 const slotList = ref([
     { x: 100, y: 100, pose: 1, width: 450, height: 500 },
@@ -25,6 +28,37 @@ const form = useForm({
     canvas_height: 1800,
     slots: JSON.stringify(slotList.value),
     is_public: true,
+});
+
+// Tangkap error HTTP non-Inertia (413 File Terlalu Besar, 419 CSRF, 500 Server Error)
+let removeInvalidListener = null;
+let removeExceptionListener = null;
+
+onMounted(() => {
+    removeInvalidListener = router.on("invalid", (event) => {
+        const res = event.detail.response;
+        const status = res?.status || "Unknown";
+        const body =
+            typeof res?.data === "string"
+                ? res.data
+                      .replace(/<[^>]*>?/gm, " ")
+                      .replace(/\s+/g, " ")
+                      .trim()
+                      .slice(0, 350)
+                : JSON.stringify(res?.data || {});
+        serverError.value = `HTTP ${status}: ${body || res?.statusText || "Server menolak request"}`;
+    });
+
+    removeExceptionListener = router.on("exception", (event) => {
+        serverError.value = `Network/Request Error: ${
+            event.detail.exception?.message || String(event.detail.exception)
+        }`;
+    });
+});
+
+onBeforeUnmount(() => {
+    if (removeInvalidListener) removeInvalidListener();
+    if (removeExceptionListener) removeExceptionListener();
 });
 
 // Deteksi otomatis apakah kanvas saat ini memakai format 2R (rasio ~1:3)
@@ -75,6 +109,8 @@ watch(
 const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    form.clearErrors("image");
+    serverError.value = "";
     form.image = file;
 
     const reader = new FileReader();
@@ -239,18 +275,37 @@ const downloadTemplateGuide = () => {
 };
 
 const submitForm = () => {
+    form.clearErrors();
+    serverError.value = "";
+    form.slots = JSON.stringify(slotList.value);
+
     form.post("/admin/frames", {
         forceFormData: true,
         onSuccess: () => {
             form.reset("name", "image");
             previewImage.value = null;
+            if (fileInput.value) {
+                fileInput.value.value = "";
+            }
+        },
+        onError: (errors) => {
+            const detail = Object.entries(errors)
+                .map(([field, msg]) => `${field}: ${msg}`)
+                .join(" | ");
+            serverError.value =
+                detail || "Validasi gagal tanpa pesan detail dari server.";
+            console.error("Gagal menyimpan frame:", errors);
         },
     });
 };
 
 const deleteFrame = (id) => {
     if (confirm("Yakin ingin menghapus frame ini?")) {
-        router.delete(`/admin/frames/${id}`);
+        router.delete(`/admin/frames/${id}`, {
+            onError: (errors) => {
+                serverError.value = `Gagal menghapus frame: ${JSON.stringify(errors)}`;
+            },
+        });
     }
 };
 </script>
@@ -351,6 +406,51 @@ const deleteFrame = (id) => {
                         >
                     </div>
 
+                    <!-- DETAIL ERROR LENGKAP -->
+                    <div
+                        v-if="
+                            serverError ||
+                            page.props.flash?.error ||
+                            Object.keys(form.errors).length > 0
+                        "
+                        class="space-y-2 border border-red-500/60 bg-red-500/10 p-4 font-mono text-xs text-red-300"
+                    >
+                        <p class="font-bold uppercase tracking-wider text-red-400">
+                            — Gagal Menyimpan Frame:
+                        </p>
+
+                        <p
+                            v-if="page.props.flash?.error"
+                            class="break-words text-white"
+                        >
+                            [Backend] {{ page.props.flash.error }}
+                        </p>
+
+                        <p v-if="serverError" class="break-words text-red-200">
+                            [Detail] {{ serverError }}
+                        </p>
+
+                        <ul
+                            v-if="Object.keys(form.errors).length > 0"
+                            class="list-inside list-disc space-y-1 pt-1"
+                        >
+                            <li v-for="(err, key) in form.errors" :key="key">
+                                <strong class="uppercase text-red-400">{{
+                                    key
+                                }}</strong
+                                >: {{ err }}
+                            </li>
+                        </ul>
+                    </div>
+
+                    <!-- FLASH SUKSES -->
+                    <div
+                        v-if="page.props.flash?.success"
+                        class="border border-emerald-500/60 bg-emerald-500/10 p-4 font-mono text-xs text-emerald-300"
+                    >
+                        ✓ {{ page.props.flash.success }}
+                    </div>
+
                     <div class="space-y-5">
                         <!-- NAME -->
                         <div class="space-y-2">
@@ -364,7 +464,14 @@ const deleteFrame = (id) => {
                                 required
                                 placeholder="Contoh: Cinema Ticket 2R 3 Pose"
                                 class="w-full border border-neutral-800 bg-[#050505] px-4 py-3 text-sm text-white placeholder:text-neutral-700 focus:border-white focus:outline-none focus:ring-1 focus:ring-white/20"
+                                :class="{ 'border-red-500': form.errors.name }"
                             />
+                            <p
+                                v-if="form.errors.name"
+                                class="font-mono text-[10px] text-red-400"
+                            >
+                                — {{ form.errors.name }}
+                            </p>
                         </div>
 
                         <!-- IMAGE -->
@@ -374,12 +481,20 @@ const deleteFrame = (id) => {
                                 >02 / File Frame Overlay</label
                             >
                             <input
+                                ref="fileInput"
                                 type="file"
                                 accept="image/png"
                                 required
                                 @change="handleFileChange"
                                 class="w-full border border-neutral-800 bg-[#050505] px-3 py-2.5 text-xs text-neutral-300 file:mr-4 file:border-0 file:bg-white file:px-3 file:py-2 file:font-mono file:text-[9px] file:uppercase file:tracking-[0.12em] file:text-black hover:file:bg-neutral-300"
+                                :class="{ 'border-red-500': form.errors.image }"
                             />
+                            <p
+                                v-if="form.errors.image"
+                                class="font-mono text-[10px] text-red-400"
+                            >
+                                — {{ form.errors.image }}
+                            </p>
                             <p
                                 class="font-mono text-[9px] uppercase tracking-[0.12em] text-neutral-600"
                             >
@@ -398,6 +513,10 @@ const deleteFrame = (id) => {
                             <select
                                 v-model.number="form.total_captures"
                                 class="w-full appearance-none border border-neutral-800 bg-[#050505] px-4 py-3 text-sm text-white focus:border-white focus:outline-none"
+                                :class="{
+                                    'border-red-500':
+                                        form.errors.total_captures,
+                                }"
                             >
                                 <option :value="2">2 Kali Capture</option>
                                 <option :value="3">3 Kali Capture</option>
@@ -405,6 +524,12 @@ const deleteFrame = (id) => {
                                 <option :value="5">5 Kali Capture</option>
                                 <option :value="6">6 Kali Capture</option>
                             </select>
+                            <p
+                                v-if="form.errors.total_captures"
+                                class="font-mono text-[10px] text-red-400"
+                            >
+                                — {{ form.errors.total_captures }}
+                            </p>
                             <p
                                 class="font-mono text-[9px] leading-relaxed text-neutral-600"
                             >
@@ -491,10 +616,19 @@ const deleteFrame = (id) => {
                             <select
                                 v-model="form.category"
                                 class="w-full appearance-none border border-neutral-800 bg-[#050505] px-4 py-3 text-sm text-white focus:border-white focus:outline-none"
+                                :class="{
+                                    'border-red-500': form.errors.category,
+                                }"
                             >
                                 <option value="formal">Formal</option>
                                 <option value="pesta">Pesta</option>
                             </select>
+                            <p
+                                v-if="form.errors.category"
+                                class="font-mono text-[10px] text-red-400"
+                            >
+                                — {{ form.errors.category }}
+                            </p>
                         </div>
 
                         <!-- VISIBILITY -->
@@ -506,6 +640,9 @@ const deleteFrame = (id) => {
                             <select
                                 v-model="form.is_public"
                                 class="w-full appearance-none border border-neutral-800 bg-[#050505] px-4 py-3 text-sm text-white focus:border-white focus:outline-none"
+                                :class="{
+                                    'border-red-500': form.errors.is_public,
+                                }"
                             >
                                 <option :value="true">
                                     Publik (Muncul untuk semua pengunjung
@@ -516,6 +653,12 @@ const deleteFrame = (id) => {
                                     Voucher Khusus)
                                 </option>
                             </select>
+                            <p
+                                v-if="form.errors.is_public"
+                                class="font-mono text-[10px] text-red-400"
+                            >
+                                — {{ form.errors.is_public }}
+                            </p>
                         </div>
 
                         <!-- CANVAS SIZE -->
@@ -529,7 +672,17 @@ const deleteFrame = (id) => {
                                     v-model.number="form.canvas_width"
                                     type="number"
                                     class="w-full border border-neutral-800 bg-[#050505] px-4 py-3 text-sm text-white focus:border-white focus:outline-none"
+                                    :class="{
+                                        'border-red-500':
+                                            form.errors.canvas_width,
+                                    }"
                                 />
+                                <p
+                                    v-if="form.errors.canvas_width"
+                                    class="font-mono text-[10px] text-red-400"
+                                >
+                                    — {{ form.errors.canvas_width }}
+                                </p>
                             </div>
                             <div class="space-y-2">
                                 <label
@@ -540,7 +693,17 @@ const deleteFrame = (id) => {
                                     v-model.number="form.canvas_height"
                                     type="number"
                                     class="w-full border border-neutral-800 bg-[#050505] px-4 py-3 text-sm text-white focus:border-white focus:outline-none"
+                                    :class="{
+                                        'border-red-500':
+                                            form.errors.canvas_height,
+                                    }"
                                 />
+                                <p
+                                    v-if="form.errors.canvas_height"
+                                    class="font-mono text-[10px] text-red-400"
+                                >
+                                    — {{ form.errors.canvas_height }}
+                                </p>
                             </div>
                         </div>
 
@@ -583,6 +746,13 @@ const deleteFrame = (id) => {
                                     </button>
                                 </div>
                             </div>
+
+                            <p
+                                v-if="form.errors.slots"
+                                class="font-mono text-[10px] text-red-400"
+                            >
+                                — {{ form.errors.slots }}
+                            </p>
 
                             <div
                                 class="max-h-80 space-y-2 overflow-y-auto pr-1"

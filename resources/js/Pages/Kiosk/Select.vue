@@ -1,6 +1,6 @@
 <script setup>
-import { Head, useForm } from "@inertiajs/vue3";
-import { ref, computed, watch, onMounted } from "vue";
+import { Head, useForm, router } from "@inertiajs/vue3";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 
 const props = defineProps({
     session: Object,
@@ -20,6 +20,7 @@ const activeTab = ref("photos"); // 'photos' | 'frames'
 const activeFrame = ref(props.frame || props.frames[0] || null);
 const overlayImage = ref(null);
 const loadedShotImages = ref({}); // { [shotId]: HTMLImageElement }
+const uploadError = ref("");
 
 // Slot pose yang sedang aktif dipilih (index 0-based)
 const activeSlotIndex = ref(0);
@@ -59,11 +60,12 @@ const slotsConfig = computed(() => {
     return typeof raw === "string" ? JSON.parse(raw) : raw;
 });
 
+// Prioritaskan jumlah kotak pada slotsConfig agar selalu sinkron dengan frame 4R/2R
 const totalPoses = computed(
     () =>
+        slotsConfig.value.length ||
         activeFrame.value?.total_poses ||
         activeFrame.value?.pose_count ||
-        slotsConfig.value.length ||
         3,
 );
 
@@ -81,6 +83,10 @@ const form = useForm({
     selected_shot_ids: [],
     filter: "normal",
 });
+
+// Tangkap error HTTP non-Inertia (misalnya 413 Payload Too Large pada 4R atau 500)
+let removeInvalidListener = null;
+let removeExceptionListener = null;
 
 // Helper: Muat semua foto sesi ke memori agar render kanvas instan
 const preloadShotImages = async () => {
@@ -279,6 +285,7 @@ const getPoseBadgesForShot = (shotId) => {
 
 // Ganti Frame
 const selectFrame = async (newFrame) => {
+    uploadError.value = "";
     activeFrame.value = newFrame;
     syncSlotsWithFrame();
     await loadActiveFrameOverlay();
@@ -296,26 +303,71 @@ const submitFinalPhoto = () => {
         return;
     }
 
+    uploadError.value = "";
+    form.clearErrors();
+
+    // Reset kunci auto-print agar halaman Result pasti memicu cetak ulang
+    if (props.session?.id) {
+        sessionStorage.removeItem(`printed_session_${props.session.id}`);
+    }
+
     // Render bersih tanpa garis kuning highlight
     renderFrameCanvas(true);
 
     const canvas = previewCanvasRef.value;
     form.frame_id = activeFrame.value.id;
-    form.composite_image = canvas.toDataURL("image/jpeg", 0.95);
+    // Kualitas 0.90 lebih aman dari limit upload 4R tanpa menurunkan ketajaman cetak
+    form.composite_image = canvas.toDataURL("image/jpeg", 0.9);
     form.selected_shot_ids = selectedShotIds.value.slice(0, totalPoses.value);
     form.filter = selectedFilter.value;
 
     form.post(route("kiosk.session.upload", { session: props.session.id }), {
         forceFormData: true,
+        onError: (errors) => {
+            const detail = Object.entries(errors)
+                .map(([field, msg]) => `${field}: ${msg}`)
+                .join(" | ");
+            uploadError.value =
+                detail || "Gagal mengunggah foto hasil komposit ke server.";
+            console.error("Gagal upload foto:", errors);
+            renderFrameCanvas(false);
+        },
     });
 };
 
 watch(activeSlotIndex, () => renderFrameCanvas());
 
 onMounted(async () => {
+    removeInvalidListener = router.on("invalid", (event) => {
+        const res = event.detail.response;
+        const status = res?.status || "Unknown";
+        const body =
+            typeof res?.data === "string"
+                ? res.data
+                      .replace(/<[^>]*>?/gm, " ")
+                      .replace(/\s+/g, " ")
+                      .trim()
+                      .slice(0, 250)
+                : JSON.stringify(res?.data || {});
+        uploadError.value = `HTTP ${status}: ${body || res?.statusText || "Server menolak upload"}`;
+        renderFrameCanvas(false);
+    });
+
+    removeExceptionListener = router.on("exception", (event) => {
+        uploadError.value = `Network Error: ${
+            event.detail.exception?.message || String(event.detail.exception)
+        }`;
+        renderFrameCanvas(false);
+    });
+
     await preloadShotImages();
     syncSlotsWithFrame();
     await loadActiveFrameOverlay();
+});
+
+onBeforeUnmount(() => {
+    if (removeInvalidListener) removeInvalidListener();
+    if (removeExceptionListener) removeExceptionListener();
 });
 </script>
 
@@ -563,10 +615,17 @@ onMounted(async () => {
                     </div>
                 </div>
 
-                <!-- FILTER + TOMBOL SIMPAN & CETAK -->
+                <!-- FILTER + ERROR + TOMBOL SIMPAN & CETAK -->
                 <div
                     class="shrink-0 space-y-3 border-t border-neutral-800 px-3 py-3 sm:px-4"
                 >
+                    <div
+                        v-if="uploadError"
+                        class="border border-red-500/60 bg-red-500/10 px-3 py-2 font-mono text-[10px] text-red-300 break-words"
+                    >
+                        — {{ uploadError }}
+                    </div>
+
                     <div class="flex flex-wrap items-center gap-1.5">
                         <span
                             class="mr-1 font-mono text-[9px] tracking-[0.16em] text-neutral-500"

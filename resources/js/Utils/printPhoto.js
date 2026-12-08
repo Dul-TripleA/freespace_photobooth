@@ -13,12 +13,14 @@ export function printCompositePhoto(imageUrl, copies = 1) {
             const iframe = document.createElement("iframe");
             iframe.id = "selfbooth-print-frame";
             iframe.style.position = "fixed";
-            iframe.style.left = "-9999px";
-            iframe.style.top = "0";
+            iframe.style.right = "0";
+            iframe.style.bottom = "0";
             iframe.style.width = "100mm";
             iframe.style.height = "148mm";
+            iframe.style.opacity = "0";
             iframe.style.border = "0";
-            iframe.style.visibility = "hidden";
+            iframe.style.pointerEvents = "none";
+            iframe.style.zIndex = "-9999";
             document.body.appendChild(iframe);
 
             const doc = iframe.contentWindow?.document;
@@ -73,7 +75,6 @@ export function printCompositePhoto(imageUrl, copies = 1) {
         }
         html, body {
             width: 100mm;
-            height: 148mm;
             margin: 0;
             padding: 0;
             background: #ffffff;
@@ -82,7 +83,7 @@ export function printCompositePhoto(imageUrl, copies = 1) {
         }
         .page {
             width: 100mm;
-            height: 148mm;
+            height: 147.8mm;
             overflow: hidden;
             page-break-after: always;
             break-after: page;
@@ -106,7 +107,7 @@ export function printCompositePhoto(imageUrl, copies = 1) {
         }
         .page-2r .strip {
             width: 50mm;
-            height: 148mm;
+            height: 147.8mm;
             overflow: hidden;
             flex: 0 0 50mm;
         }
@@ -135,7 +136,7 @@ export function printCompositePhoto(imageUrl, copies = 1) {
                     const cleanup = () => {
                         if (done) return;
                         done = true;
-                        setTimeout(() => iframe.remove(), 2000);
+                        setTimeout(() => iframe.remove(), 3000);
                         resolve();
                     };
 
@@ -143,6 +144,7 @@ export function printCompositePhoto(imageUrl, copies = 1) {
                     win.focus();
                     win.print();
 
+                    // Fallback jika onafterprint tidak terpanggil di mode kiosk
                     setTimeout(cleanup, 10000);
                 } catch (err) {
                     iframe.remove();
@@ -151,23 +153,25 @@ export function printCompositePhoto(imageUrl, copies = 1) {
             };
 
             const iframeImgs = Array.from(doc.querySelectorAll("img"));
-            const pending = iframeImgs.filter((img) => !img.complete);
-
-            if (pending.length > 0) {
-                let loaded = 0;
-                pending.forEach((img) => {
-                    const onDone = () => {
-                        loaded++;
-                        if (loaded >= pending.length) {
-                            setTimeout(executePrint, 300);
-                        }
-                    };
-                    img.onload = onDone;
-                    img.onerror = onDone;
-                });
-            } else {
+            Promise.all(
+                iframeImgs.map((img) => {
+                    if (img.complete && img.naturalWidth > 0) {
+                        return img.decode ? img.decode().catch(() => {}) : Promise.resolve();
+                    }
+                    return new Promise((res) => {
+                        img.onload = () => {
+                            if (img.decode) {
+                                img.decode().catch(() => {}).finally(res);
+                            } else {
+                                res();
+                            }
+                        };
+                        img.onerror = res;
+                    });
+                }),
+            ).then(() => {
                 setTimeout(executePrint, 300);
-            }
+            });
         };
 
         preload.onerror = () => {
